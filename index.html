@@ -263,7 +263,7 @@
         </div>
         <div class="field" id="field-platformName">
           <label>Platform Name</label>
-          <select id="platformName" onchange="trackChange('platformName')">
+          <select id="platformName" onchange="trackChange('platformName');onPlatformNameChange()">
             <option value="">Select platform…</option>
             <option>Amala Earth</option><option>Big Basket</option><option>Blinkit</option><option>Cred</option><option>D2C</option><option>First Club</option><option>FirstCry</option><option>Flipkart</option><option>Flipkart Minutes</option><option>Instamart</option><option>Jio Mart</option><option>Kindlife</option><option>Maccaron</option><option>Meesho</option><option>Myntra</option><option>Nykaa</option><option>OZI</option><option>Peeko</option><option>Pharmeasy</option><option>Pop Club</option><option>Purplle</option><option>Retail</option><option>Rk World</option><option>Shopsy</option><option>SnapDeal</option><option>Tata 1mg</option><option>Tata Cliq</option><option>Zepto</option>
           </select>
@@ -679,7 +679,7 @@ function handleRequest(e) {
   const action = (e.parameter && e.parameter.action) || body.action;
   try {
     if (action === "getUploaders") return cors(getUploaders());
-    if (action === "check")        return cors(checkSKU(e.parameter.platformSKU || body.platformSKU));
+    if (action === "check")        return cors(checkSKU(e.parameter.platformSKU || body.platformSKU, e.parameter.platformName || body.platformName));
     if (action === "fetch")        return cors(fetchSKUs());
     if (action === "fetchHistory") return cors(fetchHistory());
     if (action === "submit")       return cors(upsertSKU(body, getSheet(MAIN_SHEET), getSheet(HIST_SHEET)));
@@ -729,10 +729,14 @@ function whFlagsToArray(ggn, blr, mum) {
 }
 
 /* ── check if platform SKU exists ── */
-function checkSKU(platformSKU) {
+function checkSKU(platformSKU, platformName) {
+  // Both keys required — without platformName we cannot safely determine if this is the same listing
+  if (!platformSKU || !platformName) return { success: true, exists: false };
   const rows = getSheet(MAIN_SHEET).getDataRange().getValues();
   for (let i = 1; i < rows.length; i++) {
-    if (String(rows[i][1]).trim() === String(platformSKU).trim()) {
+    const skuMatch  = String(rows[i][1]).trim() === String(platformSKU).trim();
+    const nameMatch = String(rows[i][7]).trim() === String(platformName).trim();
+    if (skuMatch && nameMatch) {
       return { success: true, exists: true, version: rows[i][17] || 1, current: rowToObj(rows[i]) };
     }
   }
@@ -764,7 +768,9 @@ function upsertSKU(data, mainSheet, histSheet, _cachedRows, _rowIndex) {
   const rows  = _cachedRows || mainSheet.getDataRange().getValues();
   const idx   = _rowIndex !== undefined ? _rowIndex : (() => {
     for (let i = 1; i < rows.length; i++) {
-      if (String(rows[i][1]).trim() === String(data.platformSKU).trim()) return i;
+      const skuMatch  = String(rows[i][1]).trim() === String(data.platformSKU).trim();
+      const nameMatch = String(rows[i][7]).trim() === String(data.platformName).trim();
+      if (skuMatch && nameMatch) return i;
     }
     return -1;
   })();
@@ -833,17 +839,18 @@ function bulkSubmit(body) {
   const mainSheet = getSheet(MAIN_SHEET);
   const histSheet = getSheet(HIST_SHEET);
 
-  // Build an in-memory index: platformSKU → rowIndex (1-based data index)
+  // Build an in-memory index: "platformSKU|platformName" → rowIndex
   const allRows   = mainSheet.getDataRange().getValues();
   const skuIndex  = {};
   for (let i = 1; i < allRows.length; i++) {
-    skuIndex[String(allRows[i][1]).trim()] = i;
+    const k = String(allRows[i][1]).trim() + "|" + String(allRows[i][7]).trim();
+    skuIndex[k] = i;
   }
 
   const results = [];
   for (const row of (body.rows || [])) {
     try {
-      const key = String(row.platformSKU).trim();
+      const key = String(row.platformSKU).trim() + "|" + String(row.platformName).trim();
       const idx = skuIndex.hasOwnProperty(key) ? skuIndex[key] : -1;
       const r   = upsertSKU(row, mainSheet, histSheet, allRows, idx);
       // If newly created, its row is now at the end — update index for potential duplicates in same batch
@@ -941,7 +948,7 @@ function fetchHistory() {
 
 <script>
   // ─── CONFIG ───────────────────────────────────────────────────────────────
-  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxzf_xHflm10Tc7a3B8KKG0jGpsiXI1MIZFDnoHDGaEI7zmQ6eJU2gv2sJfrGMRYQlI/exec";
+  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzT3FGL2mgaHEhXfAzvn7p8hZDJ8KaF5mYvrKU0shcjiiNRAgGwnGjv8LuXHvIUM8k/exec";
   // ─────────────────────────────────────────────────────────────────────────
 
   /* ── unified fetch helper with retry + clear error messages ── */
@@ -1057,13 +1064,27 @@ function fetchHistory() {
   function onPlatformSKUInput(val) {
     clearTimeout(checkTimeout);
     clearUpdateMode();
-    if (!val.trim() || !SCRIPT_URL) return;
+    const platformName = document.getElementById('platformName').value;
+    // Only check if BOTH platform SKU and platform name are filled — prevents cross-platform false matches
+    if (!val.trim() || !platformName || !SCRIPT_URL) return;
     checkTimeout = setTimeout(() => checkExistingSKU(val.trim()), 600);
+  }
+
+  function onPlatformNameChange() {
+    // Re-run the SKU check whenever platform name changes — needed for dual-key matching
+    clearTimeout(checkTimeout);
+    clearUpdateMode();
+    const sku = document.getElementById('platformSKU').value.trim();
+    const platformName = document.getElementById('platformName').value;
+    // Only check if both fields are filled
+    if (!sku || !platformName || !SCRIPT_URL) return;
+    checkTimeout = setTimeout(() => checkExistingSKU(sku), 300);
   }
 
   async function checkExistingSKU(sku) {
     try {
-      const r = await gs({ action: 'check', platformSKU: sku });
+      const platformName = document.getElementById('platformName').value;
+      const r = await gs({ action: 'check', platformSKU: sku, platformName });
       if (r.success && r.exists) enterUpdateMode(r.current, r.version);
     } catch(e) {}
   }
@@ -1180,7 +1201,7 @@ function fetchHistory() {
   async function submitSKU() {
     const err=validate();
     if(err){showToast(err,'error');return;}
-    if(!SCRIPT_URL){showToast('Apps Script URL not configured.','error');return;}
+    if(!SCRIPT_URL){showToast('Apps Script URL not configured — see Setup Guide tab.','error');return;}
     const payload={action:'submit',platformSKU:document.getElementById('platformSKU').value.trim(),parentSKU:document.getElementById('parentSKU').value.trim(),childCodes:getChildSKUs(),gst:document.getElementById('gst').value,ean:document.getElementById('ean').value.trim(),mrp:document.getElementById('mrp').value,platformName:document.getElementById('platformName').value,channelSKU:document.getElementById('channelSKU').value.trim(),shelfLife:document.getElementById('shelfLife').value.trim(),status:document.getElementById('status').value,uploaderName:document.getElementById('uploaderName').value,warehouseMapping:getWarehouses(),fcStatus:getFcStatus(),barcode:document.getElementById('barcode').value.trim(),grandParentCode:document.getElementById('grandParentCode').value.trim()};
     const btn=document.getElementById('submit-btn');
     btn.disabled=true;btn.textContent=isUpdateMode?'Updating…':'Submitting…';
@@ -1324,7 +1345,7 @@ function fetchHistory() {
       try {
         const r = await gs({ action: 'fetch' });
         if (r.success) {
-          (r.data||[]).forEach(row => existingSKUs.add(String(row.platformSKU).trim()));
+          (r.data||[]).forEach(row => existingSKUs.add(String(row.platformSKU).trim() + "|" + String(row.platformName).trim()));
         }
       } catch(e) {}
     }
@@ -1355,7 +1376,7 @@ function fetchHistory() {
     let newCount=0, updateCount=0, errCount=0;
 
     tbody.innerHTML = bulkRows.map(row => {
-      const isExisting = existingSKUs.has(row.platformSKU);
+      const isExisting = existingSKUs.has(String(row.platformSKU).trim() + "|" + String(row.platformName).trim());
       let statusBadge, rowClass;
       if (!row._valid) { errCount++; statusBadge='<span class="row-status-badge error">✕ Error</span>'; rowClass='bulk-row-err'; }
       else if (isExisting) { updateCount++; statusBadge='<span class="row-status-badge update">↺ Update</span>'; rowClass='bulk-row-warn'; }
