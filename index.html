@@ -859,7 +859,7 @@ function bulkSubmit(body) {
       }
       results.push({ platformSKU: row.platformSKU, ...r });
     } catch(e) {
-      results.push({ platformSKU: row.platformSKU, success: false, error: e.toString() });
+      results.push({ platformSKU: row.platformSKU, success: false, error: e.toString() + ' | stack: ' + (e.stack||'').split('\n')[1] });
     }
   }
 
@@ -948,7 +948,7 @@ function fetchHistory() {
 
 <script>
   // ─── CONFIG ───────────────────────────────────────────────────────────────
-  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzT3FGL2mgaHEhXfAzvn7p8hZDJ8KaF5mYvrKU0shcjiiNRAgGwnGjv8LuXHvIUM8k/exec";
+  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwdXB5j_wMqx6nlM7Fnj5k5il_Z_mnFPtIBTfEcbiMJSxHyZZW15D1gfEAKi_okxQxE/exec";
   // ─────────────────────────────────────────────────────────────────────────
 
   /* ── unified fetch helper with retry + clear error messages ── */
@@ -1469,7 +1469,14 @@ function fetchHistory() {
           if (result.success) {
             totalCreated += result.results.filter(r=>r.type==='created').length;
             totalUpdated += result.results.filter(r=>r.type==='updated').length;
-            totalFailed  += result.results.filter(r=>!r.success).length;
+            const batchFailed = result.results.filter(r=>!r.success);
+            totalFailed  += batchFailed.length;
+            if (batchFailed.length > 0) {
+              const sample = batchFailed[0];
+              const errMsg = `${batchFailed.length} row(s) failed in batch ${ci+1}. First: "${sample.platformSKU}" — ${sample.error}`;
+              console.error('Bulk row errors:', batchFailed.map(r=>r.platformSKU+': '+r.error).join(' | '));
+              showToast(errMsg, 'error');
+            }
             batchSucceeded = true;
             break;
           } else {
