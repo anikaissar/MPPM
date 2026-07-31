@@ -754,9 +754,19 @@ function rowToObj(r) {
   };
 }
 
-/* ── upsert (new or update) ── */
-// Accepts optional pre-loaded sheet data for bulk mode (avoids re-reading sheet per row)
-function upsertSKU(data, mainSheet, histSheet, _cachedRows, _rowIndex) {
+/* ── build a single data row array ── */
+function buildRow(now, data, childStr, ggn, blr, mum, barcode, gpc, fcs, rowId, version, existingColU) {
+  return [
+    now, data.platformSKU, data.parentSKU, childStr,
+    data.gst, data.ean, data.mrp, data.platformName,
+    data.channelSKU, data.shelfLife, data.status,
+    data.uploaderName, ggn, blr, mum, "Pending", rowId, version,
+    barcode, gpc, existingColU || "", fcs
+  ];
+}
+
+/* ── upsert for SINGLE submit only (reads/writes immediately) ── */
+function upsertSKU(data, mainSheet, histSheet) {
   const now      = new Date().toISOString();
   const childStr = Array.isArray(data.childCodes) ? data.childCodes.join("+") : (data.childCodes || "");
   const [ggn, blr, mum] = whArrayToFlags(data.warehouseMapping);
@@ -764,103 +774,150 @@ function upsertSKU(data, mainSheet, histSheet, _cachedRows, _rowIndex) {
   const gpc      = data.grandParentCode || "";
   const fcs      = (data.fcStatus !== undefined && data.fcStatus !== "") ? Number(data.fcStatus) : 0;
 
-  // Use cached rows in bulk mode, otherwise read from sheet
-  const rows  = _cachedRows || mainSheet.getDataRange().getValues();
-  const idx   = _rowIndex !== undefined ? _rowIndex : (() => {
-    for (let i = 1; i < rows.length; i++) {
-      const skuMatch  = String(rows[i][1]).trim() === String(data.platformSKU).trim();
-      const nameMatch = String(rows[i][7]).trim() === String(data.platformName).trim();
-      if (skuMatch && nameMatch) return i;
+  const rows = mainSheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    const skuMatch  = String(rows[i][1]).trim() === String(data.platformSKU).trim();
+    const nameMatch = String(rows[i][7]).trim() === String(data.platformName).trim();
+    if (skuMatch && nameMatch) {
+      const old        = rows[i];
+      const oldVersion = Number(old[17]) || 1;
+      const fieldMap   = {
+        "Parent NH SKU":    [old[2],  data.parentSKU],
+        "Child Codes":      [old[3],  childStr],
+        "GST":              [old[4],  data.gst],
+        "EAN":              [old[5],  data.ean],
+        "MRP":              [old[6],  data.mrp],
+        "Platform Name":    [old[7],  data.platformName],
+        "Channel SKU":      [old[8],  data.channelSKU],
+        "Shelf Life":       [old[9],  data.shelfLife],
+        "Status":           [old[10], data.status],
+        "Uploader":         [old[11], data.uploaderName],
+        "WH_GGN":           [old[12], ggn],
+        "WH_BLR":           [old[13], blr],
+        "WH_MUM":           [old[14], mum],
+        "Barcode":          [old[18] || "", barcode],
+        "Grand Parent Code":[old[19] || "", gpc],
+        "FC_Status":        [Number(old[21]) || 0, fcs]
+      };
+      const changed = Object.entries(fieldMap)
+        .filter(([,[o,n]]) => String(o).trim() !== String(n).trim())
+        .map(([k]) => k);
+      histSheet.appendRow([
+        now, old[1], old[2], old[3], old[4], old[5], old[6],
+        old[7], old[8], old[9], old[10], old[11], old[12], old[13], old[14],
+        old[15], old[16], oldVersion, old[0], changed.join(", "),
+        old[18] || "", old[19] || "", "", Number(old[21]) || 0
+      ]);
+      const newRow = buildRow(now, data, childStr, ggn, blr, mum, barcode, gpc, fcs, old[16], oldVersion + 1, old[20]);
+      mainSheet.getRange(i + 1, 1, 1, 22).setValues([newRow]);
+      return { success: true, type: "updated", version: oldVersion + 1, changedFields: changed };
     }
-    return -1;
-  })();
-
-  if (idx !== -1) {
-    const old        = rows[idx];
-    const oldVersion = Number(old[17]) || 1;
-    const fieldMap   = {
-      "Parent NH SKU":    [old[2],  data.parentSKU],
-      "Child Codes":      [old[3],  childStr],
-      "GST":              [old[4],  data.gst],
-      "EAN":              [old[5],  data.ean],
-      "MRP":              [old[6],  data.mrp],
-      "Platform Name":    [old[7],  data.platformName],
-      "Channel SKU":      [old[8],  data.channelSKU],
-      "Shelf Life":       [old[9],  data.shelfLife],
-      "Status":           [old[10], data.status],
-      "Uploader":         [old[11], data.uploaderName],
-      "WH_GGN":           [old[12], ggn],
-      "WH_BLR":           [old[13], blr],
-      "WH_MUM":           [old[14], mum],
-      "Barcode":          [old[18] || "", barcode],
-      "Grand Parent Code":[old[19] || "", gpc],
-      "FC_Status":        [Number(old[21]) || 0, fcs]
-    };
-    const changed = Object.entries(fieldMap)
-      .filter(([,[o,n]]) => String(o).trim() !== String(n).trim())
-      .map(([k]) => k);
-
-    histSheet.appendRow([
-      now, old[1], old[2], old[3], old[4], old[5], old[6],
-      old[7], old[8], old[9], old[10], old[11], old[12], old[13], old[14],
-      old[15], old[16], oldVersion, old[0], changed.join(", "),
-      old[18] || "", old[19] || "", "", Number(old[21]) || 0
-    ]);
-
-    const newRow = [
-      now, data.platformSKU, data.parentSKU, childStr,
-      data.gst, data.ean, data.mrp, data.platformName,
-      data.channelSKU, data.shelfLife, data.status,
-      data.uploaderName, ggn, blr, mum, "Pending", old[16], oldVersion + 1,
-      barcode, gpc, old[20] || "", fcs
-    ];
-    mainSheet.getRange(idx + 1, 1, 1, 22).setValues([newRow]);
-    // Keep cache in sync
-    if (_cachedRows) rows[idx] = newRow;
-    return { success: true, type: "updated", version: oldVersion + 1, changedFields: changed };
   }
-
   const rowId  = Utilities.getUuid();
-  const newRow = [
-    now, data.platformSKU, data.parentSKU, childStr,
-    data.gst, data.ean, data.mrp, data.platformName,
-    data.channelSKU, data.shelfLife, data.status,
-    data.uploaderName, ggn, blr, mum, "Pending", rowId, 1,
-    barcode, gpc, "", fcs
-  ];
+  const newRow = buildRow(now, data, childStr, ggn, blr, mum, barcode, gpc, fcs, rowId, 1, "");
   mainSheet.appendRow(newRow);
-  // Keep cache in sync for later rows in the same batch
-  if (_cachedRows) _cachedRows.push(newRow);
   return { success: true, type: "created", version: 1 };
 }
 
-/* ── bulk submit — reads sheet ONCE, processes all rows, writes in one pass ── */
+/* ── bulk submit — reads sheet ONCE, buffers ALL writes, flushes in 3 API calls ── */
 function bulkSubmit(body) {
-  const mainSheet = getSheet(MAIN_SHEET);
-  const histSheet = getSheet(HIST_SHEET);
+  const mainSheet  = getSheet(MAIN_SHEET);
+  const histSheet  = getSheet(HIST_SHEET);
+  const now        = new Date().toISOString();
 
-  // Build an in-memory index: "platformSKU|platformName" → rowIndex
-  const allRows   = mainSheet.getDataRange().getValues();
-  const skuIndex  = {};
+  const allRows    = mainSheet.getDataRange().getValues();
+  const lastDataRow = mainSheet.getLastRow();
+
+  const skuIndex = {};
   for (let i = 1; i < allRows.length; i++) {
     const k = String(allRows[i][1]).trim() + "|" + String(allRows[i][7]).trim();
     skuIndex[k] = i;
   }
 
-  const results = [];
-  for (const row of (body.rows || [])) {
+  const results  = [];
+  const newRows  = [];
+  const histRows = [];
+  const updates  = [];
+
+  for (const data of (body.rows || [])) {
     try {
-      const key = String(row.platformSKU).trim() + "|" + String(row.platformName).trim();
-      const idx = skuIndex.hasOwnProperty(key) ? skuIndex[key] : -1;
-      const r   = upsertSKU(row, mainSheet, histSheet, allRows, idx);
-      // If newly created, its row is now at the end — update index for potential duplicates in same batch
-      if (r.type === "created") {
+      const childStr = Array.isArray(data.childCodes) ? data.childCodes.join("+") : (data.childCodes || "");
+      const [ggn, blr, mum] = whArrayToFlags(data.warehouseMapping);
+      const barcode  = data.barcode || "";
+      const gpc      = data.grandParentCode || "";
+      const fcs      = (data.fcStatus !== undefined && data.fcStatus !== "") ? Number(data.fcStatus) : 0;
+      const key      = String(data.platformSKU).trim() + "|" + String(data.platformName).trim();
+      const idx      = skuIndex.hasOwnProperty(key) ? skuIndex[key] : -1;
+
+      if (idx !== -1) {
+        const old        = allRows[idx];
+        const oldVersion = Number(old[17]) || 1;
+        const fieldMap   = {
+          "Parent NH SKU":    [old[2],  data.parentSKU],
+          "Child Codes":      [old[3],  childStr],
+          "GST":              [old[4],  data.gst],
+          "EAN":              [old[5],  data.ean],
+          "MRP":              [old[6],  data.mrp],
+          "Platform Name":    [old[7],  data.platformName],
+          "Channel SKU":      [old[8],  data.channelSKU],
+          "Shelf Life":       [old[9],  data.shelfLife],
+          "Status":           [old[10], data.status],
+          "Uploader":         [old[11], data.uploaderName],
+          "WH_GGN":           [old[12], ggn],
+          "WH_BLR":           [old[13], blr],
+          "WH_MUM":           [old[14], mum],
+          "Barcode":          [old[18] || "", barcode],
+          "Grand Parent Code":[old[19] || "", gpc],
+          "FC_Status":        [Number(old[21]) || 0, fcs]
+        };
+        const changed = Object.entries(fieldMap)
+          .filter(([,[o,n]]) => String(o).trim() !== String(n).trim())
+          .map(([k]) => k);
+        histRows.push([
+          now, old[1], old[2], old[3], old[4], old[5], old[6],
+          old[7], old[8], old[9], old[10], old[11], old[12], old[13], old[14],
+          old[15], old[16], oldVersion, old[0], changed.join(", "),
+          old[18] || "", old[19] || "", "", Number(old[21]) || 0
+        ]);
+        const newRow = buildRow(now, data, childStr, ggn, blr, mum, barcode, gpc, fcs, old[16], oldVersion + 1, old[20]);
+        updates.push({ sheetRow: idx + 1, rowData: newRow });
+        allRows[idx] = newRow;
+        results.push({ platformSKU: data.platformSKU, success: true, type: "updated", version: oldVersion + 1, changedFields: changed });
+      } else {
+        const rowId  = Utilities.getUuid();
+        const newRow = buildRow(now, data, childStr, ggn, blr, mum, barcode, gpc, fcs, rowId, 1, "");
+        newRows.push(newRow);
+        allRows.push(newRow);
         skuIndex[key] = allRows.length - 1;
+        results.push({ platformSKU: data.platformSKU, success: true, type: "created", version: 1 });
       }
-      results.push({ platformSKU: row.platformSKU, ...r });
     } catch(e) {
-      results.push({ platformSKU: row.platformSKU, success: false, error: e.toString() + ' | stack: ' + (e.stack||'').split('\n')[1] });
+      results.push({ platformSKU: data.platformSKU, success: false, error: e.toString() });
     }
+  }
+
+  // Flush 1: append all new rows in one call
+  if (newRows.length > 0) {
+    mainSheet.getRange(lastDataRow + 1, 1, newRows.length, 22).setValues(newRows);
+  }
+
+  // Flush 2: write updates — batch consecutive rows together
+  if (updates.length > 0) {
+    updates.sort((a, b) => a.sheetRow - b.sheetRow);
+    let i = 0;
+    while (i < updates.length) {
+      let j = i + 1;
+      while (j < updates.length && updates[j].sheetRow === updates[j-1].sheetRow + 1) j++;
+      const blockRows = updates.slice(i, j).map(u => u.rowData);
+      mainSheet.getRange(updates[i].sheetRow + 1, 1, blockRows.length, 22).setValues(blockRows);
+      i = j;
+    }
+  }
+
+  // Flush 3: append all history rows in one call
+  if (histRows.length > 0) {
+    const histLastRow = histSheet.getLastRow();
+    histSheet.getRange(histLastRow + 1, 1, histRows.length, 24).setValues(histRows);
   }
 
   try {
@@ -875,10 +932,11 @@ function bulkSubmit(body) {
       results.filter(r => !r.success).length
     ]);
   } catch(e) {}
+
   return { success: true, results };
 }
 
-/* ── fetch listings ── */
+/* ── fetch listings ── *//* ── fetch listings ── */
 function fetchSKUs() {
   const rows = getSheet(MAIN_SHEET).getDataRange().getValues();
   return { success: true, data: rows.slice(1).map(rowToObj) };
@@ -948,7 +1006,7 @@ function fetchHistory() {
 
 <script>
   // ─── CONFIG ───────────────────────────────────────────────────────────────
-  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwdXB5j_wMqx6nlM7Fnj5k5il_Z_mnFPtIBTfEcbiMJSxHyZZW15D1gfEAKi_okxQxE/exec";
+  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzb0LrCelXHk0Jingejt-XbKGmzNUKo7e6TEfsLSx6oUx90sCtyZOkikv_qUafAg4yO/exec";
   // ─────────────────────────────────────────────────────────────────────────
 
   /* ── unified fetch helper with retry + clear error messages ── */
