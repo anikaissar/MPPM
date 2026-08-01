@@ -1006,7 +1006,7 @@ function fetchHistory() {
 
 <script>
   // ─── CONFIG ───────────────────────────────────────────────────────────────
-  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzb0LrCelXHk0Jingejt-XbKGmzNUKo7e6TEfsLSx6oUx90sCtyZOkikv_qUafAg4yO/exec";
+  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbx5IhqkiS8VNpAZnZQ2He1wYWqo4n7Cml-ND8j7_x0W8Z5nML4FUZVcU_PxdS9rxBwq/exec";
   // ─────────────────────────────────────────────────────────────────────────
 
   /* ── unified fetch helper with retry + clear error messages ── */
@@ -1270,18 +1270,31 @@ function fetchHistory() {
         else{showToast('New SKU created successfully!','success');}
         resetForm();
       } else throw new Error(r.error||'Unknown error');
-    } catch(e){showToast('Submission failed: '+e.message,'error');}
+    } catch(e){
+      // Distinguish network/response-read errors (where write may have succeeded)
+      // from actual script errors (where write definitely failed)
+      const isNetworkErr = e.message.includes('network') || e.message.includes('fetch') ||
+                           e.message.includes('NetworkError') || e.message.includes('Failed to fetch') ||
+                           e.message.includes('non-JSON');
+      if(isNetworkErr){
+        showToast('⚠ Network error reading response — the SKU may have been saved. Check the Listings tab before resubmitting to avoid duplicates.','warn');
+      } else {
+        showToast('Submission failed: '+e.message,'error');
+      }
+    }
     finally{btn.disabled=false;btn.textContent='Submit SKU Listing';btn.classList.remove('update-mode');}
   }
 
   function bumpHistoryBadge(){const b=document.getElementById('history-badge');b.style.display='inline';b.textContent=Number(b.textContent||0)+1;}
 
-  function editSKU(platformSKU){
+  function editSKU(platformSKU, platformName){
     document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
     document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
     document.getElementById('panel-submit').classList.add('active');
     document.querySelectorAll('.tab-btn')[0].classList.add('active');
     document.getElementById('platformSKU').value=platformSKU;
+    // Pre-set platform name so dual-key check works immediately
+    if(platformName) document.getElementById('platformName').value=platformName;
     checkExistingSKU(platformSKU);
     window.scrollTo({top:0,behavior:'smooth'});
   }
@@ -1650,7 +1663,7 @@ function fetchHistory() {
       <td class="td-mono">${formatDate(row.timestamp)}</td>
       <td>${formatVersion(row.version)}</td>
       <td>${formatApproval(row.approval)}</td>
-      <td><button class="btn-edit" onclick="editSKU('${esc(row.platformSKU)}')">✏ Edit</button></td>
+      <td><button class="btn-edit" onclick="editSKU('${esc(row.platformSKU)}','${esc(row.platformName)}')">✏ Edit</button></td>
     </tr>`).join('');
   }
 
