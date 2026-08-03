@@ -775,9 +775,6 @@ function upsertSKU(data, mainSheet, histSheet) {
   const fcs      = (data.fcStatus !== undefined && data.fcStatus !== "") ? Number(data.fcStatus) : 0;
 
   const rows = mainSheet.getDataRange().getValues();
-  // Diagnostic: log what we're searching for and first few rows
-  const diagRows = rows.slice(1, 6).map(r => String(r[1]).trim() + "|" + String(r[7]).trim());
-  Logger.log("upsertSKU looking for: [" + String(data.platformSKU).trim() + "|" + String(data.platformName).trim() + "] in sheet rows (sample): " + JSON.stringify(diagRows) + " | total rows: " + (rows.length - 1));
   for (let i = 1; i < rows.length; i++) {
     const skuMatch  = String(rows[i][1]).trim() === String(data.platformSKU).trim();
     const nameMatch = String(rows[i][7]).trim() === String(data.platformName).trim();
@@ -813,16 +810,21 @@ function upsertSKU(data, mainSheet, histSheet) {
       ]);
       const newRow = buildRow(now, data, childStr, ggn, blr, mum, barcode, gpc, fcs, old[16], oldVersion + 1, old[20]);
       mainSheet.getRange(i + 1, 1, 1, 22).setValues([newRow]);
+      // Delete any other duplicate rows for the same composite key — scan bottom-up to preserve indices
+      for (let j = rows.length - 1; j >= 1; j--) {
+        if (j === i) continue; // skip the row we just updated
+        if (String(rows[j][1]).trim() === String(data.platformSKU).trim() &&
+            String(rows[j][7]).trim() === String(data.platformName).trim()) {
+          mainSheet.deleteRow(j + 1); // j is 0-based array index, sheet row is j+1
+        }
+      }
       return { success: true, type: "updated", version: oldVersion + 1, changedFields: changed };
     }
   }
   const rowId  = Utilities.getUuid();
   const newRow = buildRow(now, data, childStr, ggn, blr, mum, barcode, gpc, fcs, rowId, 1, "");
   mainSheet.appendRow(newRow);
-  // Diagnostic: return what we searched for so frontend can show it
-  const allKeys = rows.slice(1).map(r => String(r[1]).trim() + "|" + String(r[7]).trim());
-  const searchedFor = String(data.platformSKU).trim() + "|" + String(data.platformName).trim();
-  return { success: true, type: "created", version: 1, _diag: { searchedFor, existingKeys: allKeys } };
+  return { success: true, type: "created", version: 1 };
 }
 
 /* ── bulk submit — reads sheet ONCE, buffers ALL writes, flushes in 3 API calls ── */
@@ -918,6 +920,16 @@ function bulkSubmit(body) {
       mainSheet.getRange(updates[i].sheetRow + 1, 1, blockRows.length, 22).setValues(blockRows);
       i = j;
     }
+    // Delete duplicate rows for any updated keys (scan bottom-up to preserve row indices)
+    const updatedKeys = new Set(updates.map(u => String(u.rowData[1]).trim() + "|" + String(u.rowData[7]).trim()));
+    const updatedSheetRows = new Set(updates.map(u => u.sheetRow + 1)); // 1-based sheet rows that were updated
+    const currentRows = mainSheet.getDataRange().getValues();
+    for (let r = currentRows.length - 1; r >= 1; r--) {
+      const k = String(currentRows[r][1]).trim() + "|" + String(currentRows[r][7]).trim();
+      if (updatedKeys.has(k) && !updatedSheetRows.has(r + 1)) {
+        mainSheet.deleteRow(r + 1);
+      }
+    }
   }
 
   // Flush 3: append all history rows in one call
@@ -1012,7 +1024,7 @@ function fetchHistory() {
 
 <script>
   // ─── CONFIG ───────────────────────────────────────────────────────────────
-  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxuZnrlg5c8bwCUsXZXn21_fTJwEe66M76ALbaFnvKjT4l0FwoXbI7AIrz2wBzJHKwF/exec";
+  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbw25xpVxkMPU-MXXUVxQsA4Ns9a6JfsUIT5drkEsZCunCN1SlH1I1nVjpkDuNyXmvxG/exec";
   // ─────────────────────────────────────────────────────────────────────────
 
   /* ── unified fetch helper with retry + clear error messages ── */
@@ -1297,10 +1309,7 @@ function fetchHistory() {
       const r=await gs(payload, 0); // no retries — single submit is not idempotent
       if(r.success){
         if(r.type==='updated'){const f=r.changedFields&&r.changedFields.length?` Changed: ${r.changedFields.join(', ')}.`:'';showToast(`Updated to v${r.version}.${f} Old version archived.`,'info');bumpHistoryBadge();}
-        else{
-          showToast('New SKU created successfully!','success');
-          if(r._diag) console.warn('SKU was created (not updated). Searched for:', r._diag.searchedFor, '| Existing keys in sheet:', r._diag.existingKeys.slice(0,10));
-        }
+        else{showToast('New SKU created successfully!','success');}
         resetForm();
       } else throw new Error(r.error||'Unknown error');
     } catch(e){
