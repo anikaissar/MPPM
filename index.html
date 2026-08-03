@@ -1006,7 +1006,7 @@ function fetchHistory() {
 
 <script>
   // ─── CONFIG ───────────────────────────────────────────────────────────────
-  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwbJlZ640t9GiBbVguql-TW-zFB5-Jf0-3bt0PS---lFKZdpMV_a_xp3jLPRkzXEVnG/exec";
+  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbws5PsQ4F3lv8W3oUIInix-LeYhV09d-P31J4ezZR2UXfTQjChp0YXmL2sAb5mfdh4/exec";
   // ─────────────────────────────────────────────────────────────────────────
 
   /* ── unified fetch helper with retry + clear error messages ── */
@@ -1069,7 +1069,7 @@ function fetchHistory() {
   const VALID_STATUS    = ["Active","Inactive","Upcoming","Discontinued"];
   const VALID_WH        = ["GGN","BLR","MUM"];
 
-  let isUpdateMode = false, existingRecord = null, checkTimeout = null;
+  let isUpdateMode = false, existingRecord = null, checkTimeout = null, isCheckInFlight = false;
   let allListingsData = [], allHistoryData = [];
   let bulkRows = [], existingSKUs = new Set();
   let uploadersList = [];
@@ -1125,32 +1125,48 @@ function fetchHistory() {
   }
 
   /* ══════════════ PLATFORM SKU CHECK ══════════════ */
+  function setSubmitLocked(locked, reason) {
+    const btn = document.getElementById('submit-btn');
+    btn.disabled = locked;
+    if (locked) btn.textContent = reason || 'Checking…';
+    else btn.textContent = isUpdateMode ? `Update SKU (v${existingRecord ? (existingRecord.version||1) : '?'} → v${existingRecord ? ((existingRecord.version||1)+1) : '?'})` : 'Submit SKU Listing';
+  }
+
   function onPlatformSKUInput(val) {
     clearTimeout(checkTimeout);
     clearUpdateMode();
     const platformName = document.getElementById('platformName').value;
-    // Only check if BOTH platform SKU and platform name are filled — prevents cross-platform false matches
     if (!val.trim() || !platformName || !SCRIPT_URL) return;
+    // Lock submit while check is pending
+    setSubmitLocked(true, 'Checking…');
     checkTimeout = setTimeout(() => checkExistingSKU(val.trim()), 600);
   }
 
   function onPlatformNameChange() {
-    // Re-run the SKU check whenever platform name changes — needed for dual-key matching
     clearTimeout(checkTimeout);
     clearUpdateMode();
     const sku = document.getElementById('platformSKU').value.trim();
     const platformName = document.getElementById('platformName').value;
-    // Only check if both fields are filled
     if (!sku || !platformName || !SCRIPT_URL) return;
+    // Lock submit while check is pending
+    setSubmitLocked(true, 'Checking…');
     checkTimeout = setTimeout(() => checkExistingSKU(sku), 300);
   }
 
   async function checkExistingSKU(sku) {
+    isCheckInFlight = true;
     try {
       const platformName = document.getElementById('platformName').value;
-      const r = await gs({ action: 'check', platformSKU: sku, platformName });
+      const r = await gs({ action: 'check', platformSKU: sku, platformName }, 0);
       if (r.success && r.exists) enterUpdateMode(r.current, r.version);
-    } catch(e) {}
+    } catch(e) {
+      // check failed — unlock submit but stay in new mode
+      console.warn('SKU check failed:', e.message);
+    } finally {
+      isCheckInFlight = false;
+      // Unlock submit now that check is done
+      setSubmitLocked(false);
+    }
   }
 
   function enterUpdateMode(record, version) {
@@ -1161,6 +1177,7 @@ function fetchHistory() {
       `Existing listing found — currently at <strong>v${version}</strong>, last uploaded by <strong>${esc(record.uploaderName)}</strong>. ` +
       `Submitting will archive v${version} to <strong>SKU History</strong> and create <strong>v${version+1}</strong>. Approval resets to <strong>Pending</strong>.`;
     const btn = document.getElementById('submit-btn');
+    btn.disabled = false; // ensure unlocked after check
     btn.textContent = `Update SKU (v${version} → v${version+1})`;
     btn.classList.add('update-mode');
     prefillForm(record);
@@ -1263,6 +1280,7 @@ function fetchHistory() {
 
   /* ── single submit ── */
   async function submitSKU() {
+    if(isCheckInFlight){showToast('Please wait — checking if this SKU already exists…','warn');return;}
     const err=validate();
     if(err){showToast(err,'error');return;}
     if(!SCRIPT_URL){showToast('Apps Script URL not configured — see Setup Guide tab.','error');return;}
