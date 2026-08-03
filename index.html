@@ -1006,7 +1006,7 @@ function fetchHistory() {
 
 <script>
   // ─── CONFIG ───────────────────────────────────────────────────────────────
-  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbx5IhqkiS8VNpAZnZQ2He1wYWqo4n7Cml-ND8j7_x0W8Z5nML4FUZVcU_PxdS9rxBwq/exec";
+  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwbJlZ640t9GiBbVguql-TW-zFB5-Jf0-3bt0PS---lFKZdpMV_a_xp3jLPRkzXEVnG/exec";
   // ─────────────────────────────────────────────────────────────────────────
 
   /* ── unified fetch helper with retry + clear error messages ── */
@@ -1057,8 +1057,14 @@ function fetchHistory() {
   }
 
   // Valid options for bulk validation
-  const VALID_GST        = ["0.05","0.18"];
+  const VALID_GST        = ["0.05","0.18"]; // normalization applied before this check
   const VALID_SHELF_LIFE = ["45","60","90","180","270","360"];
+  const VALID_GST_MAP = { "5%":"0.05", "18%":"0.18", "0.05":"0.05", "0.18":"0.18", "5":"0.05", "18":"0.18" };
+  function normalizeGST(v) {
+    if (!v) return "";
+    const s = String(v).trim();
+    return VALID_GST_MAP[s] || s;
+  }
   const VALID_PLATFORMS = ["Amala Earth","Big Basket","Blinkit","Cred","D2C","First Club","FirstCry","Flipkart","Flipkart Minutes","Instamart","Jio Mart","Kindlife","Maccaron","Meesho","Myntra","Nykaa","OZI","Peeko","Pharmeasy","Pop Club","Purplle","Retail","Rk World","Shopsy","SnapDeal","Tata 1mg","Tata Cliq","Zepto"];
   const VALID_STATUS    = ["Active","Inactive","Upcoming","Discontinued"];
   const VALID_WH        = ["GGN","BLR","MUM"];
@@ -1313,8 +1319,8 @@ function fetchHistory() {
 
   function downloadTemplate() {
     const sampleRows = [
-      ['AMZ-FBA-001','NH-SHMP-001','','0.05','1234567890123','299','Rk World','CH-AMZ-001','360','Active','GGN, BLR','Atul','',''],
-      ['FK-001-COMBO','NH-COND-001','NH-COND-001+NH-MASK-002','0.18','9876543210123','499','Flipkart','CH-FK-001','180','Active','GGN, BLR, MUM','Kush','8901234567890','GP-COND-001'],
+      ['AMZ-FBA-001','NH-SHMP-001','','0.05','1234567890123','299','Rk World','CH-AMZ-001','360','Active','GGN, BLR','Atul','','','1'],
+      ['FK-001-COMBO','NH-COND-001','NH-COND-001+NH-MASK-002','0.18','9876543210123','499','Flipkart','CH-FK-001','180','Active','GGN, BLR, MUM','Kush','8901234567890','GP-COND-001','0'],
     ];
     // Build xlsx using SheetJS
     const ws = XLSX.utils.aoa_to_sheet([CSV_HEADERS, ...sampleRows]);
@@ -1386,7 +1392,7 @@ function fetchHistory() {
         platformSKU:     get('Platform_SKU_Code'),
         parentSKU:       get('Parent_NH_SKU'),
         childCodes:      get('Child_Codes'),
-        gst:             get('GST'),
+        gst:             normalizeGST(get('GST')),
         ean:             get('EAN'),
         mrp:             get('MRP'),
         platformName:    get('Platform_Name'),
@@ -1412,33 +1418,43 @@ function fetchHistory() {
 
   async function checkBulkExisting() {
     existingSKUs = new Set();
+    // Render preview immediately so validation errors are visible right away
+    // Mark all valid rows as "New" for now — will update badges after fetch
+    renderBulkPreview();
+    // Then fetch existing SKUs in background to correctly mark updates vs new
     if (SCRIPT_URL) {
       try {
         const r = await gs({ action: 'fetch' });
         if (r.success) {
           (r.data||[]).forEach(row => existingSKUs.add(String(row.platformSKU).trim() + "|" + String(row.platformName).trim()));
+          // Re-render now that we have the existing SKUs set
+          renderBulkPreview();
         }
-      } catch(e) {}
+      } catch(e) {
+        // fetch failed — preview already shown, new/update badges may be inaccurate
+        // but errors are already visible
+        console.warn('Could not fetch existing SKUs for update detection:', e.message);
+      }
     }
-    renderBulkPreview();
   }
 
   function validateBulkRow(row) {
     const errs = [];
     if (!row.platformSKU)         errs.push('Platform SKU missing');
     if (!row.parentSKU)           errs.push('Parent NH SKU missing');
-    if (!VALID_GST.includes(String(row.gst).trim())) errs.push(`GST invalid (got "${row.gst}") — use 0.05 or 0.18`);
+    if (!VALID_GST.includes(String(row.gst).trim())) errs.push(`GST invalid (got "${row.gst}") — use 0.05 or 0.18 (also accepts 5% or 18%)`);
     if (!row.ean)                 errs.push('EAN missing');
     else if (!/^[A-Za-z0-9]{1,30}$/.test(row.ean.trim())) errs.push('EAN must be 1–30 alphanumeric characters (no spaces or special chars)');
     if (!row.mrp || isNaN(Number(row.mrp))) errs.push('MRP invalid');
     if (!VALID_PLATFORMS.includes(row.platformName)) errs.push(`Platform invalid (got "${row.platformName}")`);
     if (!row.channelSKU)          errs.push('Channel SKU missing');
-    if (!VALID_SHELF_LIFE.includes(String(row.shelfLife).trim())) errs.push(`Shelf Life invalid (got "${row.shelfLife}") — use numeric days only: 45, 60, 90, 180, 270, 360`);
+    if (!VALID_SHELF_LIFE.includes(String(row.shelfLife).trim())) errs.push(`Shelf Life invalid (got "${row.shelfLife}") — must be numeric days only: 45, 60, 90, 180, 270, or 360`);
     if (!VALID_STATUS.includes(row.status)) errs.push(`Status invalid (got "${row.status}")`);
     const whs = row.warehouseMapping.split(',').map(w=>w.trim()).filter(Boolean);
     if (!whs.length || !whs.every(w=>VALID_WH.includes(w))) errs.push('Warehouses invalid (use GGN, BLR, MUM)');
     if (!uploadersList.includes(row.uploaderName)) errs.push(`Uploader "${row.uploaderName}" not in approved list`);
-    if (row.fcStatus !== '' && !['0','1'].includes(String(row.fcStatus).trim())) errs.push(`FC Status invalid (got "${row.fcStatus}") — use 1 or 0`);
+    const fcVal = String(row.fcStatus||'').trim();
+    if (fcVal !== '' && !['0','1'].includes(fcVal)) errs.push(`FC Status invalid (got "${row.fcStatus}") — use 1 or 0 (leave blank for 0)`);
     return errs;
   }
 
@@ -1486,7 +1502,7 @@ function fetchHistory() {
     const validRows = bulkRows.filter(r => r._valid);
     if (!validRows.length) { showToast('No valid rows to submit','error'); return; }
 
-    const CHUNK_SIZE = 150; // safe limit per Apps Script execution (~30s)
+    const CHUNK_SIZE = 100; // conservative limit — batched writes are now fast enough
     const btn  = document.getElementById('bulk-submit-btn');
     const wrap = document.getElementById('bulk-progress-wrap');
     const bar  = document.getElementById('bulk-progress-bar');
@@ -1560,12 +1576,12 @@ function fetchHistory() {
       }
 
       if (!batchSucceeded) {
-        bar.style.background = 'var(--red)';
-        const rowsLeft = rowPayloads.length - (ci * CHUNK_SIZE);
-        lbl.textContent = `Failed on batch ${ci+1} after ${BATCH_RETRY_LIMIT} attempts: ${lastBatchErr?.message || 'unknown error'}`;
-        showToast(`Bulk upload stopped at batch ${ci+1} (${totalCreated+totalUpdated} rows already saved, ${rowsLeft} rows not yet submitted). Re-upload the same file to resume — already-saved SKUs will be skipped/updated safely.`, 'error');
-        btn.disabled = false;
-        return;
+        // Don't stop — continue with remaining batches and report at end
+        const errMsg = lastBatchErr?.message || 'unknown error';
+        lbl.textContent = `Batch ${ci+1} failed (continuing…): ${errMsg}`;
+        console.error(`Batch ${ci+1} failed after ${BATCH_RETRY_LIMIT} attempts:`, errMsg);
+        totalFailed += chunks[ci].length; // count all rows in failed batch as failed
+        showToast(`Batch ${ci+1} of ${chunks.length} failed — continuing with remaining batches. Will report at end.`, 'warn');
       }
 
       // brief pause before next batch to avoid overwhelming Apps Script
@@ -1573,10 +1589,15 @@ function fetchHistory() {
     }
 
     bar.style.width = '100%';
-    lbl.textContent = `Done — ${totalCreated} created, ${totalUpdated} updated${totalFailed?', '+totalFailed+' failed':''}`;
-    showToast(`Bulk upload complete: ${totalCreated} new, ${totalUpdated} updated.`, 'success');
+    bar.style.background = totalFailed > 0 ? 'var(--amber)' : 'var(--green)';
+    lbl.textContent = `Done — ${totalCreated} created, ${totalUpdated} updated${totalFailed?', '+totalFailed+' rows failed':''}`;
+    if (totalFailed > 0) {
+      showToast(`Upload finished with issues: ${totalCreated} created, ${totalUpdated} updated, ${totalFailed} failed. Re-upload the same file — already-saved rows will just update safely.`, 'warn');
+    } else {
+      showToast(`Bulk upload complete: ${totalCreated} new, ${totalUpdated} updated.`, 'success');
+    }
     if (totalUpdated > 0) bumpHistoryBadge();
-    setTimeout(clearBulk, 3500);
+    setTimeout(clearBulk, 4000);
   }
 
   function clearBulk() {
