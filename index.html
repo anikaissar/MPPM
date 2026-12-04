@@ -265,7 +265,7 @@
           <label>Platform Name</label>
           <select id="platformName" onchange="trackChange('platformName');onPlatformNameChange()">
             <option value="">Select platform…</option>
-            <option>Amala Earth</option><option>Big Basket</option><option>Blinkit</option><option>Cred</option><option>D2C</option><option>First Club</option><option>FirstCry</option><option>Flipkart</option><option>Flipkart Minutes</option><option>Instamart</option><option>Jio Mart</option><option>Kindlife</option><option>Maccaron</option><option>Meesho</option><option>Myntra</option><option>Nykaa</option><option>OZI</option><option>Peeko</option><option>Pharmeasy</option><option>Pop Club</option><option>Purplle</option><option>Retail</option><option>Rk World</option><option>Shopsy</option><option>SnapDeal</option><option>Tata 1mg</option><option>Tata Cliq</option><option>Zepto</option>
+            <option>Amala Earth</option><option>Big Basket</option><option>Blinkit</option><option>Cred</option><option>D2C</option><option>First Club</option><option>FirstCry</option><option>Flipkart</option><option>Flipkart Minutes</option><option>Instamart</option><option>Jio Mart</option><option>Kindlife</option><option>Maccaron</option><option>Meesho</option><option>Myntra</option><option>Nykaa</option><option>OZI</option><option>Peeko</option><option>Pharmeasy</option><option>Plazza</option><option>Pop Club</option><option>Purplle</option><option>Retail</option><option>Rk World</option><option>Shopsy</option><option>Slikk</option><option>SnapDeal</option><option>Tata 1mg</option><option>Tata Cliq</option><option>Zepto</option>
           </select>
         </div>
         <div class="field" id="field-channelSKU">
@@ -334,7 +334,7 @@
           <label>GST</label>
           <select id="gst" onchange="trackChange('gst')">
             <option value="">Select GST rate…</option>
-            <option>0.05</option><option>0.18</option>
+            <option>0.05</option><option>0.18</option><option>0.4</option>
           </select>
         </div>
         <div class="field" id="field-shelfLife">
@@ -422,7 +422,7 @@
             <span style="color:var(--green)">A</span> <span style="color:var(--text-muted)">Platform_SKU_Code</span><br>
             <span style="color:var(--green)">B</span> <span style="color:var(--text-muted)">Parent_NH_SKU</span><br>
             <span style="color:var(--green)">C</span> <span style="color:var(--text-muted)">Child_Codes <span style="color:var(--text-dim)">(use + separator)</span></span><br>
-            <span style="color:var(--green)">D</span> <span style="color:var(--text-muted)">GST <span style="color:var(--text-dim)">(0.05 or 0.18)</span></span><br>
+            <span style="color:var(--green)">D</span> <span style="color:var(--text-muted)">GST <span style="color:var(--text-dim)">(0.05, 0.18 or 0.4)</span></span><br>
             <span style="color:var(--green)">E</span> <span style="color:var(--text-muted)">EAN <span style="color:var(--text-dim)">(up to 30 chars, alphanumeric)</span></span>
           </div>
           <div style="font-size:12px;line-height:2">
@@ -516,11 +516,13 @@
         <option>OZI</option>
         <option>Peeko</option>
         <option>Pharmeasy</option>
+        <option>Plazza</option>
         <option>Pop Club</option>
         <option>Purplle</option>
         <option>Retail</option>
         <option>Rk World</option>
         <option>Shopsy</option>
+        <option>Slikk</option>
         <option>SnapDeal</option>
         <option>Tata 1mg</option>
         <option>Tata Cliq</option>
@@ -583,11 +585,13 @@
         <option>OZI</option>
         <option>Peeko</option>
         <option>Pharmeasy</option>
+        <option>Plazza</option>
         <option>Pop Club</option>
         <option>Purplle</option>
         <option>Retail</option>
         <option>Rk World</option>
         <option>Shopsy</option>
+        <option>Slikk</option>
         <option>SnapDeal</option>
         <option>Tata 1mg</option>
         <option>Tata Cliq</option>
@@ -1024,7 +1028,7 @@ function fetchHistory() {
 
 <script>
   // ─── CONFIG ───────────────────────────────────────────────────────────────
-  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbw25xpVxkMPU-MXXUVxQsA4Ns9a6JfsUIT5drkEsZCunCN1SlH1I1nVjpkDuNyXmvxG/exec";
+  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzAYEtfTqEnnBeY6DGn4CtEjXJkf9pHafzxVWzE31mcy4lmd_QN0HKYmgYoIZhOcCHV/exec";
   // ─────────────────────────────────────────────────────────────────────────
 
   /* ── unified fetch helper with retry + clear error messages ── */
@@ -1075,15 +1079,15 @@ function fetchHistory() {
   }
 
   // Valid options for bulk validation
-  const VALID_GST        = ["0.05","0.18"]; // normalization applied before this check
+  const VALID_GST        = ["0.05","0.18","0.4"]; // normalization applied before this check
   const VALID_SHELF_LIFE = ["45","60","90","180","270","360"];
-  const VALID_GST_MAP = { "5%":"0.05", "18%":"0.18", "0.05":"0.05", "0.18":"0.18", "5":"0.05", "18":"0.18" };
+  const VALID_GST_MAP = { "5%":"0.05", "18%":"0.18", "40%":"0.4", "0.05":"0.05", "0.18":"0.18", "0.4":"0.4", "0.40":"0.4", "5":"0.05", "18":"0.18", "40":"0.4" };
   function normalizeGST(v) {
     if (!v) return "";
     const s = String(v).trim();
     return VALID_GST_MAP[s] || s;
   }
-  const VALID_PLATFORMS = ["Amala Earth","Big Basket","Blinkit","Cred","D2C","First Club","FirstCry","Flipkart","Flipkart Minutes","Instamart","Jio Mart","Kindlife","Maccaron","Meesho","Myntra","Nykaa","OZI","Peeko","Pharmeasy","Pop Club","Purplle","Retail","Rk World","Shopsy","SnapDeal","Tata 1mg","Tata Cliq","Zepto"];
+  const VALID_PLATFORMS = ["Amala Earth","Big Basket","Blinkit","Cred","D2C","First Club","FirstCry","Flipkart","Flipkart Minutes","Instamart","Jio Mart","Kindlife","Maccaron","Meesho","Myntra","Nykaa","OZI","Peeko","Pharmeasy","Plazza","Pop Club","Purplle","Retail","Rk World","Shopsy","Slikk","SnapDeal","Tata 1mg","Tata Cliq","Zepto"];
   const VALID_STATUS    = ["Active","Inactive","Upcoming","Discontinued"];
   const VALID_WH        = ["GGN","BLR","MUM"];
 
@@ -1478,7 +1482,7 @@ function fetchHistory() {
     const errs = [];
     if (!row.platformSKU)         errs.push('Platform SKU missing');
     if (!row.parentSKU)           errs.push('Parent NH SKU missing');
-    if (!VALID_GST.includes(String(row.gst).trim())) errs.push(`GST invalid (got "${row.gst}") — use 0.05 or 0.18 (also accepts 5% or 18%)`);
+    if (!VALID_GST.includes(String(row.gst).trim())) errs.push(`GST invalid (got "${row.gst}") — use 0.05, 0.18 or 0.4 (also accepts 5%, 18% or 40%)`);
     if (!row.ean)                 errs.push('EAN missing');
     else if (!/^[A-Za-z0-9]{1,30}$/.test(row.ean.trim())) errs.push('EAN must be 1–30 alphanumeric characters (no spaces or special chars)');
     if (!row.mrp || isNaN(Number(row.mrp))) errs.push('MRP invalid');
