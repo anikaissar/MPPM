@@ -265,7 +265,7 @@
           <label>Platform Name</label>
           <select id="platformName" onchange="trackChange('platformName');onPlatformNameChange()">
             <option value="">Select platform…</option>
-            <option>Amala Earth</option><option>Big Basket</option><option>Blinkit</option><option>Cred</option><option>D2C</option><option>First Club</option><option>FirstCry</option><option>Flipkart</option><option>Flipkart Minutes</option><option>Instamart</option><option>Jio Mart</option><option>Kindlife</option><option>Maccaron</option><option>Meesho</option><option>Myntra</option><option>Nykaa</option><option>OZI</option><option>Peeko</option><option>Pharmeasy</option><option>Plazza</option><option>Pop Club</option><option>Purplle</option><option>Retail</option><option>Rk World</option><option>Shopsy</option><option>Slikk</option><option>SnapDeal</option><option>Tata 1mg</option><option>Tata Cliq</option><option>Zepto</option>
+            <option>Ajio</option><option>Amala Earth</option><option>Big Basket</option><option>Blinkit</option><option>Cred</option><option>D2C</option><option>First Club</option><option>FirstCry</option><option>Flipkart</option><option>Flipkart Minutes</option><option>Instamart</option><option>Jio Mart</option><option>Kindlife</option><option>Maccaron</option><option>Meesho</option><option>Myntra</option><option>Nykaa</option><option>OZI</option><option>Peeko</option><option>Pharmeasy</option><option>Plazza</option><option>Pop Club</option><option>Purplle</option><option>Retail</option><option>Rk World</option><option>Shopsy</option><option>Slikk</option><option>SnapDeal</option><option>Tata 1mg</option><option>Tata Cliq</option><option>Zepto</option>
           </select>
         </div>
         <div class="field" id="field-channelSKU">
@@ -497,7 +497,7 @@
       </select>
       <select class="filter-select" id="filter-platform" onchange="applyListingFilters()">
         <option value="">All platforms</option>
-        <option>Amala Earth</option>
+        <option>Ajio</option><option>Amala Earth</option>
         <option>Big Basket</option>
         <option>Blinkit</option>
         <option>Cred</option>
@@ -566,7 +566,7 @@
       </select>
       <select class="filter-select" id="history-filter-platform" onchange="applyHistoryFilters()">
         <option value="">All platforms</option>
-        <option>Amala Earth</option>
+        <option>Ajio</option><option>Amala Earth</option>
         <option>Big Basket</option>
         <option>Blinkit</option>
         <option>Cred</option>
@@ -1087,7 +1087,7 @@ function fetchHistory() {
     const s = String(v).trim();
     return VALID_GST_MAP[s] || s;
   }
-  const VALID_PLATFORMS = ["Amala Earth","Big Basket","Blinkit","Cred","D2C","First Club","FirstCry","Flipkart","Flipkart Minutes","Instamart","Jio Mart","Kindlife","Maccaron","Meesho","Myntra","Nykaa","OZI","Peeko","Pharmeasy","Plazza","Pop Club","Purplle","Retail","Rk World","Shopsy","Slikk","SnapDeal","Tata 1mg","Tata Cliq","Zepto"];
+  const VALID_PLATFORMS = ["Ajio","Amala Earth","Big Basket","Blinkit","Cred","D2C","First Club","FirstCry","Flipkart","Flipkart Minutes","Instamart","Jio Mart","Kindlife","Maccaron","Meesho","Myntra","Nykaa","OZI","Peeko","Pharmeasy","Plazza","Pop Club","Purplle","Retail","Rk World","Shopsy","Slikk","SnapDeal","Tata 1mg","Tata Cliq","Zepto"];
   const VALID_STATUS    = ["Active","Inactive","Upcoming","Discontinued"];
   const VALID_WH        = ["GGN","BLR","MUM"];
 
@@ -1409,7 +1409,18 @@ function fetchHistory() {
     processSheetRows(rows);
   }
 
-  function processSheetRows(rows) {
+  // Normalise a name for comparison: collapse spaces / non-breaking spaces, ignore case
+  function normName(n){ return String(n||'').replace(/[\u00a0\u200b]/g,' ').replace(/\s+/g,' ').trim().toLowerCase(); }
+  // Return the approved-list spelling for a typed name, or the cleaned input if not found
+  function canonUploader(n){
+    const k = normName(n);
+    const hit = uploadersList.find(u => normName(u) === k);
+    return hit !== undefined ? hit : String(n||'').replace(/[\u00a0\u200b]/g,' ').replace(/\s+/g,' ').trim();
+  }
+
+  async function processSheetRows(rows) {
+    // Refresh the approved-uploaders list from the sheet so names added after the page loaded are recognised
+    await loadUploaders();
     // rows[0] = header row
     const header = rows[0].map(h => String(h).trim());
     const colIdx = {};
@@ -1440,7 +1451,7 @@ function fetchHistory() {
         shelfLife:       get('Shelf_Life'),
         status:          get('Status'),
         warehouseMapping:get('Warehouses'),
-        uploaderName:    get('Uploader'),
+        uploaderName:    canonUploader(get('Uploader')),
         barcode:         get('Barcode'),
         grandParentCode: get('Grand_Parent_Code'),
         fcStatus:        get('FC_Status'),
@@ -1492,7 +1503,8 @@ function fetchHistory() {
     if (!VALID_STATUS.includes(row.status)) errs.push(`Status invalid (got "${row.status}")`);
     const whs = row.warehouseMapping.split(',').map(w=>w.trim()).filter(Boolean);
     if (!whs.length || !whs.every(w=>VALID_WH.includes(w))) errs.push('Warehouses invalid (use GGN, BLR, MUM)');
-    if (!uploadersList.includes(row.uploaderName)) errs.push(`Uploader "${row.uploaderName}" not in approved list`);
+    if (!row.uploaderName) errs.push('Uploader missing');
+    else if (!uploadersList.some(u => normName(u) === normName(row.uploaderName))) errs.push(`Uploader "${row.uploaderName}" not in approved list (check the Uploaders sheet tab)`);
     const fcVal = String(row.fcStatus||'').trim();
     if (fcVal !== '' && !['0','1'].includes(fcVal)) errs.push(`FC Status invalid (got "${row.fcStatus}") — use 1 or 0 (leave blank for 0)`);
     return errs;
